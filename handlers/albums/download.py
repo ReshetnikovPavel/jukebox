@@ -132,7 +132,7 @@ def get_songs(callback_query: CallbackQuery) -> GeneratorType[Song]:
         artist = artist.strip()
         title = title.strip()
 
-        parts = data.split(maxsplit=1)
+        parts = data.split()
         yield Song(video_id=parts[1], artist=artist, title=title)
 
 
