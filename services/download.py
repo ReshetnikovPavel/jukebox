@@ -52,6 +52,7 @@ async def download_and_send_track(
     assert title is not None
     assert artist is not None
     async with download_track(video_id, artist, title, update, context) as audio_path:
+        has_written_metadata = False
         try:
             if metadata:
                 services.write_metadata(metadata, audio_path)
@@ -61,7 +62,6 @@ async def download_and_send_track(
                 chat_id, "Трек загрузился, но не получилось записать метадату 😭"
             )
             await handlers.error.report(e, update, context, "WARN: Unable to write metadata, skipping")
-            has_written_metadata = False
 
         res = await context.bot.send_audio(
             chat_id, audio_path, title=title, performer=artist, write_timeout=6400
