@@ -64,10 +64,15 @@ async def get_metadata(video_id: str, browse_id: str | None) -> TrackMetadata:
     album = await asyncio.to_thread(ytmusic.get_album, browse_id)
     artwork = await services.get_widest_thumbnail(album["thumbnails"])
     lyrics = await services.get_lyrics_from_playlist(ytmusic, watch_playlist)
+
+    found_track = None
     for track in album["tracks"]:
         if track["title"] == title:
+            found_track = track
             break
-    metadata = __get_metadata_for_song(album, track, artwork, lyrics, browse_id)
+    assert found_track is not None
+
+    metadata = __get_metadata_for_song(album, found_track, artwork, lyrics, browse_id)
     return metadata
 
 
@@ -103,11 +108,7 @@ def __get_metadata_for_video(track: dict, artwork: bytes | None) -> TrackMetadat
 
 
 def __get_metadata_for_song(
-    album: dict,
-    track: dict,
-    artwork: bytes | None,
-    lyrics: str | None,
-    browse_id: str
+    album: dict, track: dict, artwork: bytes | None, lyrics: str | None, browse_id: str
 ) -> TrackMetadata:
     album_artist = ", ".join(a["name"] for a in album["artists"])
     album_title = album["title"]
