@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import dotenv
+import httpx
 from telegram import Update
 from telegram.ext import (
     AIORateLimiter,
@@ -16,6 +17,7 @@ from telegram.ext import (
     MessageHandler,
     filters,
 )
+from telegram.request import HTTPXRequest
 
 import consts
 import handlers
@@ -31,6 +33,28 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
 )
+
+CONNECT_TIMEOUT = 15.0
+READ_TIMEOUT = 30.0
+POOL_TIMEOUT = 10.0
+CONNECTION_RETRIES = 3
+
+
+def make_request(connection_pool_size: int) -> HTTPXRequest:
+    """Build a request with longer timeouts and retries for unstable connections."""
+    return HTTPXRequest(
+        connection_pool_size=connection_pool_size,
+        connect_timeout=CONNECT_TIMEOUT,
+        read_timeout=READ_TIMEOUT,
+        write_timeout=READ_TIMEOUT,
+        pool_timeout=POOL_TIMEOUT,
+        httpx_kwargs={
+            "transport": httpx.AsyncHTTPTransport(
+                retries=CONNECTION_RETRIES,
+                limits=httpx.Limits(max_connections=connection_pool_size),
+            )
+        },
+    )
 
 
 def add_query_handler(
@@ -68,6 +92,8 @@ if __name__ == "__main__":
         .token(token)
         .concurrent_updates(True)
         .rate_limiter(AIORateLimiter())
+        .request(make_request(256))
+        .get_updates_request(make_request(1))
         .build()
     )
 
