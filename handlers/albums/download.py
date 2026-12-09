@@ -64,44 +64,58 @@ async def download_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await context.bot.send_audio(chat.id, file_id)
             continue
 
-        async with services.download_track(
-            song.video_id, song.artist, song.title, update, context
-        ) as audio_path:
-            try:
-                if meta_by_title:
-                    track_meta = meta_by_title[song.title]
-                else:
-                    track_meta = await services.get_metadata(song.video_id, browse_id)
-                services.write_metadata(track_meta, audio_path)
-                has_written_metadata = True
-            except Exception as e:  # noqa: BLE001
-                await context.bot.send_message(
-                    chat.id, "Трек загрузился, но не получилось записать метадату 😭"
-                )
-                await handlers.error.report(
-                    e, update, context, "WARN: Unable to write metadata, skipping"
-                )
-                has_written_metadata = False
+        try:
+            async with services.download_track(
+                song.video_id, song.artist, song.title, update, context
+            ) as audio_path:
+                try:
+                    if meta_by_title:
+                        track_meta = meta_by_title[song.title]
+                    else:
+                        track_meta = await services.get_metadata(
+                            song.video_id, browse_id
+                        )
+                    services.write_metadata(track_meta, audio_path)
+                    has_written_metadata = True
+                except Exception as e:  # noqa: BLE001
+                    await context.bot.send_message(
+                        chat.id,
+                        "Трек загрузился, но не получилось записать метадату 😭",
+                    )
+                    await handlers.error.report(
+                        e, update, context, "WARN: Unable to write metadata, skipping"
+                    )
+                    has_written_metadata = False
 
-            try:
-                res = await context.bot.send_audio(
-                    chat.id,
-                    audio_path,
-                    title=song.title,
-                    performer=song.artist,
-                    write_timeout=6400,
-                )
-                assert res.audio is not None
-                if has_written_metadata:
-                    await cache.add_track(song.video_id, browse_id, res.audio.file_id)
-            except TelegramError as e:
-                await handlers.error.report(
-                    e,
-                    update,
-                    context,
-                    "WARN: stopped waiting for telegram respond to audio upload",
-                )
-                await asyncio.sleep(3)
+                try:
+                    res = await context.bot.send_audio(
+                        chat.id,
+                        audio_path,
+                        title=song.title,
+                        performer=song.artist,
+                        write_timeout=6400,
+                    )
+                    assert res.audio is not None
+                    if has_written_metadata:
+                        await cache.add_track(
+                            song.video_id, browse_id, res.audio.file_id
+                        )
+                except TelegramError as e:
+                    await handlers.error.report(
+                        e,
+                        update,
+                        context,
+                        "WARN: stopped waiting for telegram respond to audio upload",
+                    )
+                    await asyncio.sleep(3)
+        except Exception as e:  # noqa: BLE001
+            await context.bot.send_message(
+                chat.id,
+                f"Не получилось скачать {song.artist} {consts.SEP} {song.title} 😭",
+            )
+            await handlers.error.report(
+                e, update, context, "WARN: Unable to download track, skipping"
+            )
 
     await download_album_message.delete()
 
