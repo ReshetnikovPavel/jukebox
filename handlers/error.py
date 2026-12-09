@@ -7,21 +7,37 @@ from io import BytesIO
 
 from telegram import Chat, Update
 from telegram.constants import ParseMode
+from telegram.error import NetworkError, TelegramError, TimedOut
 from telegram.ext import ContextTypes
 
 import consts
 
 logger = logging.getLogger(__name__)
 
+# These errors are caused by a temporarily unreachable Telegram API, not by a bug
+# in the bot, so there is no point in reporting them to the developer.
+TRANSIENT_ERRORS = (TimedOut, NetworkError)
+
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
     assert isinstance(context.error, Exception)
+
+    if isinstance(context.error, TRANSIENT_ERRORS):
+        logger.warning(
+            "Transient Telegram API error, skipping report",
+            exc_info=context.error,
+        )
+        return
+
     await report(context.error, update, context)
     if isinstance(update, Update) and isinstance(update.effective_chat, Chat):
         chat_id = update.effective_chat.id
-        await context.bot.send_message(
-            chat_id, "Произошла какая-то ошибка, простите 😭"
-        )
+        try:
+            await context.bot.send_message(
+                chat_id, "Произошла какая-то ошибка, простите 😭"
+            )
+        except TelegramError:
+            logger.exception("Unable to notify chat about the error")
 
 
 async def report(
@@ -53,17 +69,22 @@ async def report(
         message = "An exception was raised while handling an update but the message is too long"
 
     if developer_chat_id := os.environ.get(consts.DEVELOPER_CHAT_ID_VAR):
-        await context.bot.send_message(
-            chat_id=developer_chat_id, text=message, parse_mode=ParseMode.HTML
-        )
+        try:
+            await context.bot.send_message(
+                chat_id=developer_chat_id, text=message, parse_mode=ParseMode.HTML
+            )
 
-        update_file = BytesIO(update_str.encode())
-        update_file.name = "Update.txt"
-        await context.bot.send_document(developer_chat_id, update_file)
+            update_file = BytesIO(update_str.encode())
+            update_file.name = "Update.txt"
+            await context.bot.send_document(developer_chat_id, update_file)
 
-        error_file = BytesIO("\n".join(traceback.format_exception(error)).encode())
-        error_file.name = "Error.txt"
-        await context.bot.send_document(developer_chat_id, error_file)
+            error_file = BytesIO(
+                "\n".join(traceback.format_exception(error)).encode()
+            )
+            error_file.name = "Error.txt"
+            await context.bot.send_document(developer_chat_id, error_file)
+        except TelegramError:
+            logger.exception("Unable to send error report to the developer")
     else:
         logger.error(
             f"Unable to send error message to developer. {consts.DEVELOPER_CHAT_ID_VAR} environment var is not set"
