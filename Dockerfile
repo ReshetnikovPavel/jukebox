@@ -1,11 +1,14 @@
+FROM node:latest AS node
+FROM denoland/deno:bin AS deno
+
 FROM python:3.14
 
 WORKDIR /app
 
-RUN apt update && apt install nodejs ffmpeg -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+RUN apt update && apt install ffmpeg -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL https://deno.land/install.sh | sh && \
-    mv /root/.deno/bin/deno /usr/local/bin/deno
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=deno /deno /usr/local/bin/deno
 
 COPY pyproject.toml .
 
