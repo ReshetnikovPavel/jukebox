@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 import tempfile
 from contextlib import asynccontextmanager
@@ -16,6 +17,14 @@ import services
 import utils
 from services import cache
 from services.metadata import TrackMetadata
+
+logger = logging.getLogger(__name__)
+
+# YouTube can intermittently return no audio formats (for example when the PO
+# token provider is briefly unavailable). A fresh YoutubeDL instance re-checks
+# the provider, so retrying usually recovers the track.
+DOWNLOAD_ATTEMPTS = 3
+DOWNLOAD_RETRY_DELAY = 5.0
 
 
 async def download_and_send_track(
@@ -97,6 +106,28 @@ def __get_artist_title(
 DOWNLOAD_SEMAPHORE = asyncio.Semaphore(2)
 
 
+async def _download_audio(link: str, opts: dict) -> None:
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            async with DOWNLOAD_SEMAPHORE:
+                with utils.ytdl(opts) as ytdl:
+                    await asyncio.to_thread(ytdl.download, link)
+            return
+        except yt_dlp.utils.DownloadError as e:
+            if attempt == DOWNLOAD_ATTEMPTS:
+                raise
+            delay = DOWNLOAD_RETRY_DELAY * attempt
+            logger.warning(
+                "Download attempt %d/%d failed for %s, retrying in %.0fs: %s",
+                attempt,
+                DOWNLOAD_ATTEMPTS,
+                link,
+                delay,
+                e,
+            )
+            await asyncio.sleep(delay)
+
+
 @asynccontextmanager
 async def download_track(
     video_id: str,
@@ -112,26 +143,23 @@ async def download_track(
         chat.id, f"Загружаю трек {artist} {consts.SEP} {title}"
     )
 
-    link = f"https://music.youtube.com/watch?v={video_id}"
-    filename_without_ext = utils.sanitize_filename(f"{artist} - {title}", "audio")
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        outtmpl = os.path.join(tmp_dir, f"{filename_without_ext}.%(ext)s")
-        opts = {
-            "outtmpl": outtmpl,
-            **utils.mp3_yt_dlp_opts(),
-            **utils.default_yt_dlp_opts(),
-        }
+    try:
+        link = f"https://music.youtube.com/watch?v={video_id}"
+        filename_without_ext = utils.sanitize_filename(f"{artist} - {title}", "audio")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            outtmpl = os.path.join(tmp_dir, f"{filename_without_ext}.%(ext)s")
+            opts = {
+                "outtmpl": outtmpl,
+                **utils.mp3_yt_dlp_opts(),
+                **utils.default_yt_dlp_opts(),
+            }
 
-        async with DOWNLOAD_SEMAPHORE:
-            with yt_dlp.YoutubeDL(opts) as ytdl:
-                await asyncio.to_thread(ytdl.download, link)
+            await _download_audio(link, opts)
 
-        mp3_path = os.path.join(tmp_dir, f"{filename_without_ext}.mp3")
-
-        try:
+            mp3_path = os.path.join(tmp_dir, f"{filename_without_ext}.mp3")
             yield mp3_path
-        finally:
-            await download_message.delete()
+    finally:
+        await download_message.delete()
 
 
 async def download_and_send_audio_from_video(
@@ -153,9 +181,7 @@ async def download_and_send_audio_from_video(
             **utils.default_yt_dlp_opts(),
         }
 
-        async with DOWNLOAD_SEMAPHORE:
-            with yt_dlp.YoutubeDL(opts) as ytdl:
-                await asyncio.to_thread(ytdl.download, link)
+        await _download_audio(link, opts)
 
         def _read_metadata() -> dict:
             with open(os.path.join(tmp_dir, "audio.info.json")) as f:
