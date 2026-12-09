@@ -1,10 +1,30 @@
 import os
+import threading
+from contextlib import contextmanager
 from typing import Any
 
 import telegram
+import yt_dlp
 from telegram import CallbackQuery, Message
 
 import consts
+
+# yt-dlp loads the cookie jar on construction and writes it back to the shared
+# cookiefile on close. That write is not atomic, so concurrent instances could
+# read a partially written file or overwrite each other's refreshed cookies.
+# Serialize construction/close while still allowing downloads to run in parallel.
+_COOKIE_LOCK = threading.Lock()
+
+
+@contextmanager
+def ytdl(opts: dict):
+    with _COOKIE_LOCK:
+        instance = yt_dlp.YoutubeDL(opts)
+    try:
+        yield instance
+    finally:
+        with _COOKIE_LOCK:
+            instance.close()
 
 
 def default_yt_dlp_opts() -> dict:

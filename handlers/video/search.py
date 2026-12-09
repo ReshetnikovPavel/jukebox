@@ -1,6 +1,5 @@
 import asyncio
 
-import yt_dlp
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes, ConversationHandler
 
@@ -29,8 +28,7 @@ async def search_handler(
         query = f"{performer} {title}"
 
     opts = {"extract_flat": "in_playlist", **utils.default_yt_dlp_opts()}
-    with yt_dlp.YoutubeDL(opts) as ytdl:
-        assert isinstance(ytdl, yt_dlp.YoutubeDL)
+    with utils.ytdl(opts) as ytdl:
         response = await asyncio.to_thread(
             ytdl.extract_info, f"ytsearch{SEARCH_LIMIT}:{query}", download=False
         )
