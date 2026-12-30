@@ -330,7 +330,7 @@ requires-dist = [
     { name = "dotenv", specifier = ">=0.9.9" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "music-tag", specifier = ">=0.4.3" },
-    { name = "pillow", specifier = ">=12.3.0" },
+    { name = "pillow", specifier = ">=13.0.0" },
     { name = "python-telegram-bot", extras = ["rate-limiter"], specifier = ">=22.8" },
     { name = "validators", specifier = ">=0.35.0" },
     { name = "youtube-title-parse", specifier = ">=1.0.0" },
