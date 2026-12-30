@@ -1,4 +1,5 @@
 import os
+import re
 import threading
 from contextlib import contextmanager
 from typing import Any
@@ -134,3 +135,13 @@ def get_song_from_search_response(
 
 def sanitize_filename(name: str, default: str) -> str:
     return name.replace("/", "-").replace("\\", "-") or default
+
+
+def collapse_spaces(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def contains_phrase(haystack: str, needle: str) -> bool:
+    if not needle:
+        return False
+    return f" {needle} " in f" {haystack} "

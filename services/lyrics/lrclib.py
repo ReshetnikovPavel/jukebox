@@ -3,14 +3,14 @@ import logging
 import os
 import re
 import time
-from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
 import httpx
 
 import consts
-from services.cache import MISSING, TTLCache
+from services import cache
+from services.lyrics import models, utils, verify
 
 logger = logging.getLogger(__name__)
 
@@ -23,75 +23,16 @@ NEGATIVE_CACHE_TTL_SECONDS = 10 * 60
 CACHE_MAX_SIZE = 512
 SEARCH_DURATION_TOLERANCE_SECONDS = 5
 
-_NOISE_BRACKETS_RE = re.compile(
-    r"\s*[\(\[][^()\[\]]*\b("
-    r"official\s+(?:video|audio|music\s+video)|"
-    r"lyrics?|visuali[sz]er|audio|"
-    r"remaster(?:ed)?(?:\s+\d{4})?|"
-    r"\d{4}\s+remaster(?:ed)?|"
-    r"feat\.?|ft\.?|featuring|"
-    r"explicit|clean|mono|stereo"
-    r")\b[^()\[\]]*[\)\]]",
-    re.IGNORECASE,
-)
-_TRAILING_NOISE_RE = re.compile(
-    r"\s+[-–—]\s+(?:remaster(?:ed)?(?:\s+\d{4})?|\d{4}\s+remaster(?:ed)?|\d+)$",
-    re.IGNORECASE,
-)
-_NON_WORD_RE = re.compile(r"[^\w\s]+", re.UNICODE)
-_SPACES_RE = re.compile(r"\s+")
 _LRC_TAG_RE = re.compile(r"\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]")
 
 _LOCK = asyncio.Lock()
 _last_request_at = 0.0
 _blocked_until = 0.0
-_CACHE = TTLCache(ttl=CACHE_TTL_SECONDS, max_size=CACHE_MAX_SIZE)
+_CACHE = cache.TTLCache(ttl=CACHE_TTL_SECONDS, max_size=CACHE_MAX_SIZE)
 
 
 class _LrclibUnavailable(Exception):
     pass
-
-
-@dataclass(frozen=True)
-class LyricsResult:
-    text: str | None
-    instrumental: bool = False
-
-
-def _normalize(text: str) -> str:
-    text = text.casefold()
-    text = _NON_WORD_RE.sub(" ", text)
-    return _SPACES_RE.sub(" ", text).strip()
-
-
-def _strip_title_noise(title: str) -> str:
-    cleaned = _NOISE_BRACKETS_RE.sub("", title)
-    cleaned = _TRAILING_NOISE_RE.sub("", cleaned)
-    return cleaned.strip() or title.strip()
-
-
-def _dedup(values: list[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for value in values:
-        key = _normalize(value)
-        if key and key not in seen:
-            seen.add(key)
-            result.append(value)
-    return result
-
-
-def _title_candidates(title: str) -> list[str]:
-    return _dedup([_strip_title_noise(title), title.strip()])
-
-
-def _artist_candidates(artists: list[str]) -> list[str]:
-    cleaned = [a.strip() for a in artists if a and a.strip()]
-    if not cleaned:
-        return []
-    candidates = [cleaned[0], " & ".join(cleaned), ", ".join(cleaned)]
-    candidates.extend(cleaned[1:])
-    return _dedup(candidates)
 
 
 def _parse_retry_after(value: str | None) -> float:
@@ -149,20 +90,20 @@ async def _get_json(path: str, params: dict[str, Any]) -> Any | None:
             raise _LrclibUnavailable("invalid JSON") from exc
 
 
-def _record_to_result(record: dict[str, Any]) -> LyricsResult | None:
+def _record_to_result(record: dict[str, Any]) -> models.LyricsResult | None:
     if record.get("instrumental"):
-        return LyricsResult(text=None, instrumental=True)
+        return models.LyricsResult(text=None, instrumental=True)
 
     plain = record.get("plainLyrics")
     if isinstance(plain, str) and plain.strip():
-        return LyricsResult(text=plain)
+        return models.LyricsResult(text=plain)
 
     synced = record.get("syncedLyrics")
     if isinstance(synced, str) and synced.strip():
         lines = (_LRC_TAG_RE.sub("", line).strip() for line in synced.splitlines())
         text = "\n".join(line for line in lines if line)
         if text:
-            return LyricsResult(text=text)
+            return models.LyricsResult(text=text)
 
     return None
 
@@ -178,22 +119,22 @@ def _matches(
     duration: int | None,
 ) -> tuple[bool, float]:
     raw_title = record.get("trackName") or record.get("name") or ""
-    record_title = _normalize(str(raw_title))
+    record_title = utils.normalize(str(raw_title))
     title_score = max(
         (
-            _similarity(record_title, _normalize(candidate))
-            for candidate in _title_candidates(title)
+            _similarity(record_title, utils.normalize(candidate))
+            for candidate in utils.title_candidates(title)
         ),
         default=0.0,
     )
     if title_score < 0.85:
         return False, 0.0
 
-    record_artist = _normalize(str(record.get("artistName") or ""))
+    record_artist = utils.normalize(str(record.get("artistName") or ""))
     artist_score = max(
         (
-            _similarity(record_artist, _normalize(candidate))
-            for candidate in _artist_candidates(artists)
+            _similarity(record_artist, utils.normalize(candidate))
+            for candidate in utils.artist_candidates(artists)
         ),
         default=0.0,
     )
@@ -213,26 +154,26 @@ def _matches(
 def _get_attempts(
     title: str, artists: list[str], album: str | None
 ) -> list[tuple[str, str, str | None]]:
-    titles = _title_candidates(title)
-    artist_candidates = _artist_candidates(artists)
+    titles = utils.title_candidates(title)
+    artist_options = utils.artist_candidates(artists)
     attempts: list[tuple[str, str, str | None]] = []
     seen: set[tuple[str, str, str]] = set()
 
     def add(t: str, a: str, al: str | None) -> None:
-        key = (_normalize(t), _normalize(a), _normalize(al or ""))
+        key = (utils.normalize(t), utils.normalize(a), utils.normalize(al or ""))
         if key not in seen:
             seen.add(key)
             attempts.append((t, a, al))
 
-    if not titles or not artist_candidates:
+    if not titles or not artist_options:
         return []
-    primary = artist_candidates[0]
+    primary = artist_options[0]
     if album:
         add(titles[0], primary, album)
     add(titles[0], primary, None)
     for candidate in titles[1:]:
         add(candidate, primary, None)
-    for candidate in artist_candidates[1:3]:
+    for candidate in artist_options[1:3]:
         add(titles[0], candidate, None)
     return attempts[:4]
 
@@ -242,7 +183,7 @@ async def _fetch_uncached(
     artists: list[str],
     album: str | None,
     duration: int | None,
-) -> LyricsResult | None:
+) -> models.LyricsResult | None:
     for title_candidate, artist_candidate, album_candidate in _get_attempts(
         title, artists, album
     ):
@@ -261,16 +202,16 @@ async def _fetch_uncached(
             if result is not None:
                 return result
 
-    title_candidates = _title_candidates(title)
-    artist_candidates = _artist_candidates(artists)
-    if not title_candidates or not artist_candidates:
+    title_options = utils.title_candidates(title)
+    artist_options = utils.artist_candidates(artists)
+    if not title_options or not artist_options:
         return None
 
     response = await _get_json(
         "/api/search",
         {
-            "track_name": title_candidates[0],
-            "artist_name": artist_candidates[0],
+            "track_name": title_options[0],
+            "artist_name": artist_options[0],
         },
     )
     if not isinstance(response, list):
@@ -296,24 +237,33 @@ async def fetch_lyrics(
     artists: list[str],
     album: str | None = None,
     duration: int | None = None,
-) -> LyricsResult | None:
+) -> models.LyricsResult | None:
     if not title.strip() or not artists:
         return None
 
     key = (
-        _normalize(title),
-        tuple(_normalize(a) for a in artists),
-        _normalize(album or ""),
+        utils.normalize(title),
+        tuple(utils.normalize(a) for a in artists),
+        utils.normalize(album or ""),
         duration,
     )
     cached = _CACHE.get(key)
-    if cached is not MISSING:
+    if cached is not cache.MISSING:
         return cached
 
     try:
         result = await _fetch_uncached(title, artists, album, duration)
     except _LrclibUnavailable:
         return None
+
+    if result is not None and not result.instrumental and result.text:
+        try:
+            verified = await verify.verify_lyrics(result.text, title, artists)
+        except Exception:
+            logger.exception("lyrics verification failed for %s - %s", artists, title)
+            verified = False
+        if not verified:
+            result = None
 
     _CACHE.set(
         key,

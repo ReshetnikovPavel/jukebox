@@ -1,20 +1,15 @@
 import asyncio
-import html
 import typing
 
-from telegram import Bot
-from telegram.constants import ParseMode
 from ytmusicapi.models import Lyrics
 
-import consts
-import utils
-from services.lrclib import LyricsResult, fetch_lyrics
+from services.lyrics import lrclib, models
 from services.yt_cache import CachedYTMusic as YTMusic
 
 
 async def get_lyrics_from_video_id(
     ytmusic: YTMusic, video_id: str
-) -> LyricsResult | None:
+) -> models.LyricsResult | None:
     watch_playlist = await asyncio.to_thread(
         ytmusic.get_watch_playlist, video_id, limit=1
     )
@@ -23,7 +18,7 @@ async def get_lyrics_from_video_id(
 
 async def get_lyrics_from_playlist(
     ytmusic: YTMusic, watch_playlist: dict
-) -> LyricsResult | None:
+) -> models.LyricsResult | None:
     lyrics_id = watch_playlist["lyrics"]
     if lyrics_id is not None:
         assert isinstance(lyrics_id, str)
@@ -33,7 +28,7 @@ async def get_lyrics_from_playlist(
         if lyrics is not None:
             text = typing.cast(Lyrics, lyrics)["lyrics"]
             if text:
-                return LyricsResult(text=text)
+                return models.LyricsResult(text=text)
 
     tracks = watch_playlist.get("tracks")
     if not isinstance(tracks, list) or not tracks:
@@ -42,7 +37,7 @@ async def get_lyrics_from_playlist(
     if not isinstance(track, dict):
         return None
 
-    return await fetch_lyrics(
+    return await lrclib.fetch_lyrics(
         title=str(track.get("title") or ""),
         artists=[str(artist["name"]) for artist in track.get("artists", [])],
         album=_album_name(track),
@@ -75,34 +70,3 @@ def _parse_duration(track: dict) -> int | None:
     for part in parts:
         total = total * 60 + int(part)
     return total
-
-
-async def send_lyrics(
-    lyrics: LyricsResult | None,
-    artists: str,
-    title: str,
-    bot: Bot,
-    chat_id: int,
-):
-    artists_title_str = f"{artists} {consts.SEP} {title}"
-    escaped = html.escape(artists_title_str)
-
-    if lyrics is None or (not lyrics.instrumental and not lyrics.text):
-        await bot.send_message(
-            chat_id,
-            f"У <b>{escaped}</b> нет слов в источнике 😭",
-            parse_mode=ParseMode.HTML,
-        )
-        return
-
-    if lyrics.instrumental:
-        await bot.send_message(
-            chat_id,
-            f"<b>{escaped}</b> - инструментальный трек",
-            parse_mode=ParseMode.HTML,
-        )
-        return
-
-    assert lyrics.text is not None
-    text = f"<b>{escaped}</b>\n\n{html.escape(lyrics.text)}"
-    await utils.send_long_message(bot, chat_id, text, parse_mode=ParseMode.HTML)

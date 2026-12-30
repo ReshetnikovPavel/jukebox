@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
 )
+logging.getLogger("ddgs").setLevel(logging.WARNING)
+logging.getLogger("primp").setLevel(logging.WARNING)
 
 CONNECT_TIMEOUT = 15.0
 READ_TIMEOUT = 30.0
