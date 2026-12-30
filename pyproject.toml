@@ -17,5 +17,5 @@ dependencies = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["handlers*", "services*", "migrations*", "utils*", "consts*"]
+include = ["handlers*", "services*", "repos*", "migrations*", "utils*", "consts*"]
 exclude = ["__pycache__", "tests*"]

@@ -37,7 +37,7 @@ ADD_TRACK = """
 """
 
 
-async def add_track(video_id: str, browse_id: str | None, file_id: str) -> None:
+async def save_file_id(video_id: str, browse_id: str | None, file_id: str) -> None:
     def func():
         with sqlite3.connect(_get_db_path()) as conn:
             conn.execute(ADD_TRACK, (video_id, browse_id, file_id))

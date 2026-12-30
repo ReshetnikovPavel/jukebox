@@ -26,7 +26,7 @@ import handlers.artists
 import handlers.lyrics
 import handlers.songs
 import handlers.video
-from services import cache
+from repos import track_files
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +85,7 @@ if __name__ == "__main__":
     if token is None:
         raise RuntimeError(f"{consts.TG_TOKEN_VAR} env variable is not present")
 
-    cache.init_db()
+    track_files.init_db()
 
     application = (
         ApplicationBuilder()

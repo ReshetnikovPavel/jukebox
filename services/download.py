@@ -15,7 +15,7 @@ import consts
 import handlers
 import services
 import utils
-from services import cache
+from repos import track_files
 from services.metadata import TrackMetadata
 
 logger = logging.getLogger(__name__)
@@ -37,7 +37,7 @@ async def download_and_send_track(
     title: str | None = None,
     parse_video_title: bool = False,
 ) -> None:
-    if file_id := await cache.get_file_id(video_id, browse_id):
+    if file_id := await track_files.get_file_id(video_id, browse_id):
         await context.bot.send_audio(chat_id, file_id)
         return
 
@@ -49,7 +49,7 @@ async def download_and_send_track(
         await handlers.error.report(e, update, context, "WARN: Unable to get metadata, skipping")
         metadata = None
 
-    if metadata and (file_id := await cache.get_file_id(video_id, browse_id)):
+    if metadata and (file_id := await track_files.get_file_id(video_id, browse_id)):
         await context.bot.send_audio(chat_id, file_id)
         return
 
@@ -77,7 +77,7 @@ async def download_and_send_track(
         )
         assert res.audio is not None
         if has_written_metadata:
-            await cache.add_track(video_id, browse_id, res.audio.file_id)
+            await track_files.save_file_id(video_id, browse_id, res.audio.file_id)
 
 
 def __get_artist_title(

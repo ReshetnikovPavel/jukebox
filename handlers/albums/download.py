@@ -10,7 +10,7 @@ from telegram.ext import ContextTypes
 import consts
 import handlers.songs
 import services
-from services import cache
+from repos import track_files
 from services.metadata import TrackMetadata
 
 
@@ -33,7 +33,7 @@ async def download_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         random.shuffle(songs)
 
     file_ids_in_cache = [
-        await cache.get_file_id(song.video_id, browse_id) for song in songs
+        await track_files.get_file_id(song.video_id, browse_id) for song in songs
     ]
     if all(file_ids_in_cache):
         for file_id in file_ids_in_cache:
@@ -97,7 +97,7 @@ async def download_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     )
                     assert res.audio is not None
                     if has_written_metadata:
-                        await cache.add_track(
+                        await track_files.save_file_id(
                             song.video_id, browse_id, res.audio.file_id
                         )
                 except TelegramError as e:
