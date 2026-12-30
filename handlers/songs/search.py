@@ -55,7 +55,7 @@ async def search_handler(
         [
             InlineKeyboardButton(
                 f"{', '.join(a['name'] for a in t['artists'])} {consts.SEP} {t['title']}",
-                callback_data=f"{consts.SONG_DOWNLOAD} {t['videoId']} {t['album']['id']}",
+                callback_data=f"{consts.SONG_DOWNLOAD} {t['videoId']} {t['album']['id'] if t['album'] is not None else ""}",
             )
         ]
         for t in tracks
