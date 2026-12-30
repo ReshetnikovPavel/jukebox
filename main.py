@@ -108,6 +108,7 @@ if __name__ == "__main__":
 
     application.add_handler(CommandHandler(consts.START_COMMAND, handlers.start_handler))
     application.add_handler(CommandHandler(consts.HELP_COMMAND, handlers.help_handler))
+    application.add_handler(MessageHandler(filters.VOICE, handlers.songs.voice_handler))
     application.add_handler(MessageHandler(filters.TEXT & (~filters.COMMAND), handlers.message_handler))
     application.add_handler(CallbackQueryHandler(handlers.callback_handler))
 
