@@ -63,7 +63,8 @@ async def get_metadata(video_id: str, browse_id: str | None) -> TrackMetadata:
 
     album = await asyncio.to_thread(ytmusic.get_album, browse_id)
     artwork = await services.get_widest_thumbnail(album["thumbnails"])
-    lyrics = await services.get_lyrics_from_playlist(ytmusic, watch_playlist)
+    lyrics_result = await services.get_lyrics_from_playlist(ytmusic, watch_playlist)
+    lyrics = lyrics_result.text if lyrics_result is not None else None
 
     found_track = None
     for track in album["tracks"]:
@@ -83,7 +84,10 @@ async def get_metadata_by_browse_id(browse_id: str) -> list[TrackMetadata]:
 
     metadatas: list[TrackMetadata] = []
     for track in album["tracks"]:
-        lyrics = await services.get_lyrics_from_video_id(ytmusic, track["videoId"])
+        lyrics_result = await services.get_lyrics_from_video_id(
+            ytmusic, track["videoId"]
+        )
+        lyrics = lyrics_result.text if lyrics_result is not None else None
         metadata = __get_metadata_for_song(album, track, artwork, lyrics, browse_id)
         metadatas.append(metadata)
     return metadatas
