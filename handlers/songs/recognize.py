@@ -69,11 +69,11 @@ async def voice_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = []
     text.append(f"<b>{html.escape(label)}</b>")
     if album_name:
-        text.append(album_name)
+        text.append(html.escape(album_name))
     if yt_track["year"]:
-        text.append(yt_track["year"])
+        text.append(html.escape(yt_track["year"]))
     if yt_track["duration"]:
-        text.append(yt_track["duration"])
+        text.append(html.escape(yt_track["duration"]))
     text = "\n".join(text)
 
     keyboard = [
