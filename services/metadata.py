@@ -56,7 +56,13 @@ async def get_metadata(video_id: str, browse_id: str | None) -> TrackMetadata:
     title = track["title"]
     if "album" not in track:
         artwork = await services.get_widest_thumbnail(track["thumbnail"])
-        metadata = __get_metadata_for_video(track, artwork)
+        if artwork and (cropped := services.thumbnail.crop_square(artwork)):
+            artwork = cropped
+        lyrics_result = await services.get_lyrics_from_video_id(
+            ytmusic, track["videoId"]
+        )
+        lyrics = lyrics_result.text if lyrics_result is not None else None
+        metadata = __get_metadata_for_video(track, artwork, lyrics)
         return metadata
 
     browse_id = browse_id or track["album"]["id"]
@@ -93,7 +99,9 @@ async def get_metadata_by_browse_id(browse_id: str) -> list[TrackMetadata]:
     return metadatas
 
 
-def __get_metadata_for_video(track: dict, artwork: bytes | None) -> TrackMetadata:
+def __get_metadata_for_video(
+    track: dict, artwork: bytes | None, lyrics: str | None
+) -> TrackMetadata:
     title = track["title"]
     artist = ", ".join(a["name"] for a in track["artists"])
     return TrackMetadata(
@@ -105,7 +113,7 @@ def __get_metadata_for_video(track: dict, artwork: bytes | None) -> TrackMetadat
         album_artist=None,
         year=None,
         track_number=None,
-        lyrics=None,
+        lyrics=lyrics,
         total_tracks=None,
         browse_id=None,
     )
